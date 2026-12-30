@@ -235,6 +235,8 @@
       const on = mode === 'slide' || slots[i] > 0;
       w.setAttribute('d', wedge(i, 306, on ? 452 : 436)); w.setAttribute('fill-opacity', on ? 1 : 0.24); w.classList.toggle('on', on);
     });
+    // The sweep of light starts at the same moment for all, also for one that was just cancelled.
+    for (const a of $('#ring').getAnimations?.({ subtree: true }) || []) if (a.animationName === 'dawn') a.startTime = 0;
     $('#big').textContent = mode === 'count' ? covered : SLOTS;
     $('#under').textContent = mode === 'count' ? 'of 48 covered' : 'half hours';
     $('#ask').textContent = all ? 'Every half hour is covered.' : 'Which one is yours?';
