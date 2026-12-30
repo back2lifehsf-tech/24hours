@@ -1,7 +1,7 @@
 /* Real version: talks to the Google Sheet through its web app. Emails go up, never down. */
 window.PRAYER_API = (() => {
   const URL_ = window.PRAYER_CONFIG.api, codes = {};
-  const EVERY = { tv: 8000, table: 12000, signup: 30000 };
+  const EVERY = { tv: 8000, screen: 5000, table: 12000, signup: 30000 };
 
   async function ask(input, options, wait = 25000) {
     const c = new AbortController(), t = setTimeout(() => c.abort(), wait);
@@ -22,7 +22,7 @@ window.PRAYER_API = (() => {
       const loop = async () => {
         if (dead || running) return;
         clearTimeout(timer);
-        if (document.hidden && view !== 'tv') { timer = setTimeout(loop, 5000); return; }
+        if (document.hidden && view !== 'tv' && view !== 'screen') { timer = setTimeout(loop, 5000); return; }
         running = true;
         try {
           const s = await ask(`${URL_}?a=${view}&k=${encodeURIComponent(codes[view] || '')}&t=${Date.now()}`, {}, 10000);

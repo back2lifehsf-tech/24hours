@@ -58,13 +58,15 @@
   const api = window.PRAYER_API;
   let state = null;          // { cap, opens, slots:[count], names:[[..]], people:[[{id,name,hide}]] }
   let view = '', stopFeed = () => {};
+  let wideMode = '';         // the big screens: '' decides by itself; 'invite', 'count' or 'slide' force one
   let lastGood = 0, picked = null, moving = null, reqId = '', busy = false;
 
   // ---------- Which page ----------
-  // #signup, #tv or #table. The real version adds a code: #tv=CODE, #table=CODE, #m=YOUR-LINK
+  // #signup, #tv, #table or #screen. The real version adds a code: #tv=CODE, #table=CODE, #m=YOUR-LINK
   const route = () => {
     const [name, code = ''] = decodeURIComponent(location.hash.slice(1)).split('=');
     if (name === 'm' && code) return { name: 'signup', manage: code };
+    if (name === 'screen') return { name, mode: code };
     if (['tv', 'table', 'signup'].includes(name)) return { name, code };
     return { name: api.demo && innerWidth > 900 ? 'tv' : 'signup', code: '' };
   };
@@ -72,14 +74,16 @@
   function go() {
     const r = route();
     if (r.code) { store.set(r.name + '-code', r.code); api.setCode(r.name, r.code); }
-    else if (r.name !== 'signup') api.setCode(r.name, store.get(r.name + '-code', ''));
+    else if (r.name === 'tv' || r.name === 'table') api.setCode(r.name, store.get(r.name + '-code', ''));
     if (r.manage) openManaged(r.manage);
-    if (r.name === view) return;
+    const mode = wideMode; wideMode = r.mode || '';
+    if (r.name === view) { if (view === 'screen' && mode !== wideMode) drawWide(); return; }
     stopFeed(); view = r.name; state = null; lastGood = 0; moving = null;
     document.body.dataset.view = view;
-    for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== (view === 'tv' ? 'board' : 'choose');
+    for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== ({ tv: 'board', screen: 'screen' }[view] || 'choose');
     for (const a of document.querySelectorAll('#samplebar a')) a.toggleAttribute('aria-current', a.hash === '#' + view);
     if (view === 'tv') { startTv(); const old = store.get('board', null); if (old && !api.demo) draw(old, true); }
+    else if (view === 'screen') { startWide(); const old = store.get('screen', null); if (old && !api.demo) draw(old, true); }
     else startChoose();
     stopFeed = api.watch(view, (s) => draw(s), (e) => trouble(e));
   }
@@ -87,11 +91,12 @@
   function draw(s, old = false) {
     const before = state;
     state = s;
-    if (!old) { lastGood = Date.now(); if (view === 'tv') store.set('board', s); }
-    if (view === 'tv') drawTv(before); else drawChoose();
+    if (!old) { lastGood = Date.now(); if (view === 'tv') store.set('board', s); if (view === 'screen') store.set('screen', { cap: s.cap, slots: s.slots }); }
+    if (view === 'tv') drawTv(before); else if (view === 'screen') drawWide(before); else drawChoose();
   }
   function trouble(code) {
     if (code === 'code') return askCode();
+    if (view === 'screen') return; // it keeps the last count, or the invitation: no error in front of everyone
     if (view === 'tv') tvStatus();
     else if (!state) $('#notice').textContent = 'We can’t reach the sign-up list right now. This page keeps trying on its own.';
   }
@@ -123,10 +128,10 @@
 
   // The board is drawn once at 1920 x 1080 and scaled, so it fits any TV without scrolling.
   function fit() {
-    if (view !== 'tv') return;
+    if (view !== 'tv' && view !== 'screen') return;
     const bar = $('#samplebar'), full = !!document.fullscreenElement;
     const w = innerWidth, h = innerHeight - (bar && !full ? bar.offsetHeight : 0);
-    const k = Math.min(w / 1920, h / 1080), st = $('#stage');
+    const k = Math.min(w / 1920, h / 1080), st = $(view === 'tv' ? '#stage' : '#wide');
     st.style.transform = `translate(${Math.max(0, (w - 1920 * k) / 2)}px,${Math.max(0, (h - 1080 * k) / 2)}px) scale(${k})`;
   }
 
@@ -181,11 +186,61 @@
         : 'Connecting to the sign-up list.';
     }
   }
-  function qr(text) {
-    const q = qrcode(0, 'M'); q.addData(text); q.make();
+  function qr(text, level = 'M') {
+    const q = qrcode(0, level); q.addData(text); q.make();
     const n = q.getModuleCount(); let d = '';
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
     return `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR code for the sign-up page" shape-rendering="crispEdges"><path d="${d}"/></svg>`;
+  }
+
+  // ================= The big screens in the auditorium: no names, only how many =================
+  // A ring of 48 half hours, 9 PM at the top. Each one lights up when somebody takes it.
+  const ENOUGH = 12; // the count shows by itself once 12 of the 48 are covered; before that, the invitation
+  const wedges = [];
+  const wedge = (i, r, R) => {
+    const at = (x, d) => { const a = (x / SLOTS) * 2 * Math.PI; return `${(Math.sin(a) * d).toFixed(1)} ${(-Math.cos(a) * d).toFixed(1)}`; };
+    const g = (d) => 5 / d * SLOTS / (2 * Math.PI); // the same gap inside and outside
+    return `M${at(i + g(r), r)}L${at(i + g(R), R)}A${R} ${R} 0 0 1 ${at(i + 1 - g(R), R)}L${at(i + 1 - g(r), r)}A${r} ${r} 0 0 0 ${at(i + g(r), r)}Z`;
+  };
+  function startWide() {
+    if (!wedges.length) {
+      const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '-520 -520 1040 1040'); svg.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < SLOTS; i++) {
+        const w = document.createElementNS(NS, 'path');
+        w.setAttribute('fill', `rgb(${sky(i + 0.5)})`); w.style.setProperty('--i', i);
+        wedges.push(w); svg.append(w);
+      }
+      $('#ring').prepend(svg);
+      ['9 PM', '3 AM', '9 AM', '3 PM'].forEach((t, k) => $('#ring').append(make('span', 'at at' + k, t)));
+      $('#qrBig').innerHTML = qr(api.signupUrl(), 'L'); // fewer, bigger squares, to scan from far away
+    }
+    fit(); drawWide();
+    navigator.wakeLock?.request('screen').catch(() => {});
+  }
+  let just = '', justUntil = 0;
+  function drawWide(before) {
+    const slots = state?.slots || Array(SLOTS).fill(0), cap = state?.cap || 1;
+    const covered = slots.filter(Boolean).length, open = SLOTS - covered, places = slots.reduce((t, n) => t + Math.max(0, cap - n), 0);
+    const mode = ['invite', 'count', 'slide'].includes(wideMode) ? wideMode : covered >= ENOUGH ? 'count' : 'invite', all = mode === 'count' && !open;
+    $('#wide').dataset.mode = mode;
+    const arrived = before?.slots ? slots.flatMap((n, i) => (n > before.slots[i] ? [i] : [])) : [];
+    if (arrived.length && arrived.length <= 4) { // somebody just signed up: their half hour flashes, still without a name
+      const last = arrived.at(-1);
+      just = arrived.length > 1 ? `Just now: ${arrived.length} more half hours` : `Just now: ${weekday(last)}, ${clock(last)}`; justUntil = Date.now() + 9000;
+      for (const i of arrived) { wedges[i].classList.add('new'); setTimeout(() => wedges[i].classList.remove('new'), 6000); }
+      setTimeout(() => { if (view === 'screen') drawWide(); }, 9100);
+    }
+    wedges.forEach((w, i) => {
+      const on = mode === 'slide' || slots[i] > 0;
+      w.setAttribute('d', wedge(i, 306, on ? 452 : 436)); w.setAttribute('fill-opacity', on ? 1 : 0.24); w.classList.toggle('on', on);
+    });
+    $('#big').textContent = mode === 'count' ? covered : SLOTS;
+    $('#under').textContent = mode === 'count' ? 'of 48 covered' : 'half hours';
+    $('#ask').textContent = all ? 'Every half hour is covered.' : 'Which one is yours?';
+    $('#left').textContent = Date.now() < justUntil && mode !== 'slide' ? just : mode !== 'count' ? '' : all ? (places ? `${places} ${places === 1 ? 'place' : 'places'} left to join in` : 'Thank you, Hillside.')
+      : `${open} half ${open === 1 ? 'hour is' : 'hours are'} still open`;
+    $('#scanBig').hidden = all && !places;
   }
 
   // ================= Sign-up page and helper table =================
@@ -452,12 +507,12 @@
   addEventListener('hashchange', go);
   addEventListener('resize', fit);
   document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('fs', !!document.fullscreenElement); setTimeout(fit, 60); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && view === 'tv') navigator.wakeLock?.request('screen').catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && (view === 'tv' || view === 'screen')) navigator.wakeLock?.request('screen').catch(() => {}); });
   let still; addEventListener('pointermove', () => { document.body.classList.remove('still'); clearTimeout(still); still = setTimeout(() => document.body.classList.add('still'), 3000); });
   const born = Date.now();
   setInterval(() => {
-    if (view !== 'tv') return;
-    tvStatus(); tvHeadline();
+    if (view !== 'tv' && view !== 'screen') return;
+    if (view === 'tv') { tvStatus(); tvHeadline(); }
     // A fresh page every night at 4, and after ten minutes without news. Only when a saved copy can open offline.
     if (api.demo || !navigator.serviceWorker?.controller) return;
     const age = Date.now() - born, quiet = Date.now() - Math.max(lastGood, born);

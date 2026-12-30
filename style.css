@@ -9,8 +9,8 @@ button,input,a{font:inherit;color:inherit}
 :focus-visible{outline:3px solid #f59b5f;outline-offset:2px}
 
 /* ---------- TV: drawn at 1920 x 1080, then scaled ---------- */
-body[data-view=tv]{background:var(--night);overflow:hidden;height:100vh}
-body.still[data-view=tv]{cursor:none}
+body[data-view=tv],body[data-view=screen]{background:var(--night);overflow:hidden;height:100vh}
+body.still[data-view=tv],body.still[data-view=screen]{cursor:none}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;padding:38px 46px 34px;transform-origin:0 0;background:var(--night);color:#fff}
 .top{display:flex;align-items:center;gap:40px;height:168px}
 .top .logo{width:236px;flex:none}
@@ -47,6 +47,33 @@ body.still[data-view=tv]{cursor:none}
 .box.now{box-shadow:0 0 0 6px #fff}
 .box.new{animation:arrive 1.4s ease-out 4}
 @keyframes arrive{0%{box-shadow:0 0 0 0 #fff}40%{box-shadow:0 0 0 9px #fff}100%{box-shadow:0 0 0 0 #fff0}}
+
+/* ---------- Big screens in the auditorium: also 1920 x 1080, to read from the back row ---------- */
+#wide{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:var(--night);color:#fff}
+#ring{position:absolute;left:68px;top:50px;width:980px;height:980px}
+#ring svg{display:block;width:980px;height:980px}
+#ring path{transition:fill-opacity 1.6s ease-out}
+[data-mode=invite] #ring path:not(.on){animation:dawn 12s linear infinite;animation-delay:calc(var(--i)*.25s - 12s)}
+#ring path.new{animation:burst 1.5s ease-out 4}
+@keyframes burst{0%,30%{fill:#fff;fill-opacity:1}}
+@keyframes dawn{0%,100%{fill-opacity:.24}7%{fill-opacity:.95}26%{fill-opacity:.24}}
+#heart{position:absolute;left:210px;top:310px;width:560px;height:360px;text-align:center}
+#big{display:block;font-size:292px;line-height:.92;font-weight:800;letter-spacing:-.04em}
+#under{display:block;margin-top:14px;font-size:59px;line-height:1.1;font-weight:700;color:#c9d2f5}
+.at{position:absolute;width:160px;height:46px;line-height:46px;font-size:38px;font-weight:700;color:#c9d2f5;text-align:center}
+.at0{left:410px;top:10px}.at2{left:410px;top:924px}
+.at1{left:926px;top:467px;text-align:left}.at3{left:-106px;top:467px;text-align:right}
+#call{position:absolute;left:1130px;top:66px;width:736px;height:948px;display:flex;flex-direction:column;justify-content:space-between}
+#event{font-size:66px;line-height:1.1;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+#dates{margin-top:6px;font-size:42px;line-height:1.2;font-weight:600;color:#c9d2f5;white-space:nowrap}
+#ask{font-size:132px;line-height:.98;font-weight:800;font-style:italic;letter-spacing:-.03em}
+#left{margin-top:22px;font-size:47px;line-height:1.15;font-weight:700;color:#f9cb62}#left:empty{display:none}
+#scanBig{display:flex;gap:34px;align-items:stretch}
+#qrBig{flex:none;width:420px;height:420px;border-radius:18px;background:#fff;overflow:hidden}
+#qrBig svg{display:block;width:100%;height:100%;fill:var(--night)}
+#scanBig>div+div{display:flex;flex-direction:column;justify-content:space-between}
+#scanBig p{font-size:54px;line-height:1.1;font-weight:700}
+#scanBig .logo{width:230px}
 
 /* ---------- Phone sign-up and helper table ---------- */
 #choose{padding-bottom:40px}
@@ -121,7 +148,7 @@ button:disabled{cursor:progress}
 .demo #choose{padding-bottom:140px}
 .fs #samplebar{display:none}
 @media(max-width:899px){#fullscreen{display:none!important}}
-@media(prefers-reduced-motion:reduce){.box.new{animation:none;box-shadow:0 0 0 6px #fff}}
+@media(prefers-reduced-motion:reduce){.box.new{animation:none;box-shadow:0 0 0 6px #fff}[data-mode=invite] #ring path{animation:none}}
 
 #keep{display:grid;gap:10px}#findOpen{margin-top:20px}#alertNote{margin-top:-4px}
 #mails{position:fixed;inset:0;margin:auto;width:min(640px,100vw);max-width:none;height:auto;max-height:100vh;overflow:auto;border:0;padding:0 16px 32px;background:#eef2f9;color:var(--ink)}
