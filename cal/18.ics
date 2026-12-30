@@ -1,0 +1,20 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Hillside Church//24 Hours of Prayer//EN
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:24hours-18@hillsidemoncton
+DTSTAMP:20270101T000000Z
+DTSTART:20270121T100000Z
+DTEND:20270121T103000Z
+SUMMARY:24 Hours of Prayer at Hillside
+DESCRIPTION:Your half hour of prayer: Our families.
+  \n\nTo change or cancel it\, open the sign-up page
+  and tap Find my time.
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Your half hour of prayer is in one hour
+TRIGGER:-PT1H
+END:VALARM
+END:VEVENT
+END:VCALENDAR
