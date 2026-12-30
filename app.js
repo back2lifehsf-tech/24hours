@@ -358,9 +358,10 @@
     if (busy) return null;
     busy = true; const label = button.textContent; button.disabled = true; button.textContent = 'One moment';
     let r = null;
-    for (let n = 0; n < 3; n++) {
-      try { r = await call(); if (r && r.error !== 'busy') break; } catch { r = null; }
-      await new Promise((ok) => setTimeout(ok, 1200 * (n + 1)));
+    for (let n = 0, lost = 0; n < 8 && lost < 3; n++) { // "busy" only means that others are signing up at this moment
+      try { r = await call(); if (r && r.error !== 'busy') break; } catch { r = null; lost++; }
+      if (r) button.textContent = 'Still saving';
+      await new Promise((ok) => setTimeout(ok, (r ? 500 : 1200 * lost) + Math.random() * 500));
     }
     busy = false; button.disabled = false; button.textContent = label;
     if (r?.state) draw({ ...state, ...r.state });
@@ -379,6 +380,7 @@
       email: 'That email doesn’t look complete. Could you check it?',
       limit: 'This email already has several half hours. Someone at the table can help you add another.',
       closed: 'Sign-ups aren’t open yet.',
+      busy: 'Many people are signing up right now, so this isn’t saved yet. Please try again.',
       over: 'That half hour has already begun.',
       gone: 'This half hour was already cancelled.',
       code: 'The table code isn’t right anymore. Ask for the new link.',
