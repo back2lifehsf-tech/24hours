@@ -3,8 +3,8 @@ window.PRAYER_API = (() => {
   const URL_ = window.PRAYER_CONFIG.api, codes = {};
   const EVERY = { tv: 8000, table: 12000, signup: 30000 };
 
-  async function ask(input, options) {
-    const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
+  async function ask(input, options, wait = 25000) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), wait);
     try {
       const r = await fetch(input, { ...options, signal: c.signal, credentials: 'omit', cache: 'no-store', redirect: 'follow' });
       return await r.json();
@@ -18,20 +18,22 @@ window.PRAYER_API = (() => {
     setCode(view, code) { codes[view] = code; },
     signupUrl: () => window.PRAYER_CONFIG.signup || location.origin + location.pathname,
     watch(view, next, fail) {
-      let dead = false, timer = 0, misses = 0, running = false;
+      let dead = false, timer = 0, misses = 0, running = false, seen = false;
       const loop = async () => {
         if (dead || running) return;
         clearTimeout(timer);
         if (document.hidden && view !== 'tv') { timer = setTimeout(loop, 5000); return; }
         running = true;
         try {
-          const s = await ask(`${URL_}?a=${view}&k=${encodeURIComponent(codes[view] || '')}&t=${Date.now()}`);
+          const s = await ask(`${URL_}?a=${view}&k=${encodeURIComponent(codes[view] || '')}&t=${Date.now()}`, {}, 10000);
           if (dead) return;
           if (s.error === 'code') { fail('code'); return; }
           if (!Array.isArray(s.slots)) throw 0;
-          misses = 0; next(s);
+          misses = 0; seen = true; next(s);
         } catch { if (!dead) { misses++; fail('lost'); } } finally { running = false; }
-        if (!dead) timer = setTimeout(loop, Math.min(60000, EVERY[view] * (1 + misses)) * (0.9 + Math.random() * 0.2));
+        // Google sometimes leaves one request hanging: ask again soon, and slow down only if it keeps failing
+        const gap = misses && (!seen || misses < 3) ? 2000 * misses : EVERY[view] * (1 + misses);
+        if (!dead) timer = setTimeout(loop, Math.min(60000, gap) * (0.9 + Math.random() * 0.2));
       };
       const wake = () => { if (!document.hidden) loop(); };
       addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
