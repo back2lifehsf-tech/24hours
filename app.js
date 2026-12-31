@@ -5,7 +5,7 @@
   // ---------- The 24 hours ----------
   const START = Date.parse('2027-01-20T21:00:00-04:00'); // Moncton time
   const HALF = 30 * 60e3, SLOTS = 48;
-  const THEMES = ['Our church', 'Those who are hurting', 'Our families', 'Our city', 'Those far from God', 'The year ahead'];
+  const FIRST = ['Our church', 'Those who are hurting', 'Our families', 'Our city', 'Those far from God', 'The year ahead'];
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   // January in Moncton is always UTC-4, whatever time zone the phone is in.
@@ -17,28 +17,17 @@
   const day = (i) => `${DAYS[local(i).getUTCDay()]}, January ${local(i).getUTCDate()}`;
   const weekday = (i) => DAYS[local(i).getUTCDay()];
   const range = (i) => `${clock(i)} to ${clock(i + 1)}`;
-  const theme = (i) => THEMES[Math.floor(i / 8)];
+  // The six themes come from the Settings tab of the sheet, with the count. Text only, and one may be empty.
+  let themes = null;
+  const theme = (i) => themes?.[Math.floor(i / 8)] ?? '';
+  const inside = (t) => t.replace(/^(pray(ing)? )?for /i, '').replace(/^(our|those|the|all|every|everyone|each|a|an|my|your|this|these|people|families|children)\b/i, (w) => w.toLowerCase());
+  const hour = (i) => clock(i).replace(':00', '').replace(' ', '\u00a0');
+  // "Wed 9 PM to Thu 1 AM", then "Thu 1 AM to 5 AM"
+  const span = (r, long) => { const d = (i) => (long ? weekday(i) : weekday(i).slice(0, 3)) + '\u00a0', a = r * 8, b = a + 8; return `${d(a)}${hour(a)} to ${weekday(a) === weekday(b) ? '' : d(b)}${hour(b)}`; };
   const overnight = (i) => i >= 6 && i < 18;
 
-  // ---------- The sky: one colour for each half hour, from night to night ----------
-  const SKY = [[0, '#4757d6'], [5, '#5a49c4'], [11, '#6a3fb5'], [15, '#a8439f'], [18, '#e0607f'], [21, '#f59b5f'],
-    [24, '#f9cb62'], [28, '#8fd0ee'], [33, '#58b7ee'], [37, '#6cc3e6'], [40, '#f6b655'], [42, '#f0805a'], [44, '#c04f8f'], [48, '#4757d6']];
-  const rgb = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
-  const sky = (x) => {
-    let n = 1;
-    while (n < SKY.length - 1 && SKY[n][0] < x) n++;
-    const [a, ca] = SKY[n - 1], [b, cb] = SKY[n], t = (x - a) / (b - a), A = rgb(ca), B = rgb(cb);
-    return A.map((v, k) => Math.round(v + (B[k] - v) * t));
-  };
-  const lum = (c) => c.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-    .reduce((s, v, k) => s + v * [0.2126, 0.7152, 0.0722][k], 0);
-  const NIGHT = '#0a1030';
-  const paint = (i) => {
-    const a = sky(i), b = sky(i + 1);
-    const white = Math.min(1.05 / (lum(a) + 0.05), 1.05 / (lum(b) + 0.05));
-    const dark = Math.min((lum(a) + 0.05), (lum(b) + 0.05)) / (lum(rgb(NIGHT)) + 0.05);
-    return { bg: `linear-gradient(90deg,rgb(${a}),rgb(${b}))`, ink: white >= dark ? '#ffffff' : NIGHT };
-  };
+  // ---------- Three colours, and each one says in words what it means ----------
+  const COLOR = { someone: '#0072bb', open: '#141c49', now: '#f9cb62' }; // praying, nobody yet, praying now
 
   // ---------- Small helpers ----------
   const $ = (s, el = document) => el.querySelector(s);
@@ -53,9 +42,12 @@
     set(k, v) { try { localStorage.setItem('24h-' + k, JSON.stringify(v)); } catch { /* private window */ } },
   };
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-  const people = (n) => (n === 1 ? '1 half hour' : `${n} half hours`);
+  const people = (n) => (n === 1 ? '1 person' : `${n} people`);
+  const total = () => state?.total ?? (state?.slots || []).reduce((t, n) => t + n, 0); // the sheet counts each person once
 
   const api = window.PRAYER_API;
+  const time = () => api.now?.() ?? Date.now(); // only the sample moves the clock
+  const current = () => { const i = Math.floor((time() - START) / HALF); return i >= 0 && i < SLOTS ? i : -1; };
   let state = null;          // { cap, opens, slots:[count], names:[[..]], people:[[{id,name,hide}]] }
   let view = '', stopFeed = () => {};
   let wideMode = '';         // the big screens: '' decides by itself; 'invite', 'count' or 'slide' force one
@@ -78,6 +70,7 @@
     if (r.manage) openManaged(r.manage);
     const mode = wideMode; wideMode = r.mode || '';
     if (r.name === view) { if (view === 'screen' && mode !== wideMode) drawWide(); return; }
+    themes ??= store.get('themes', null); // the ones this screen saw last, until the list answers
     stopFeed(); view = r.name; state = null; lastGood = 0; moving = null;
     document.body.dataset.view = view;
     for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== ({ tv: 'board', screen: 'screen' }[view] || 'choose');
@@ -89,10 +82,33 @@
   }
 
   function draw(s, old = false) {
-    const before = state;
+    const before = s.jump ? null : state; // in the sample, a change of example isn't somebody signing up
     state = s;
-    if (!old) { lastGood = Date.now(); if (view === 'tv') store.set('board', s); if (view === 'screen') store.set('screen', { cap: s.cap, slots: s.slots }); }
-    if (view === 'tv') drawTv(before); else if (view === 'screen') drawWide(before); else drawChoose();
+    const t = Array.isArray(s.themes) && s.themes.length === 6 ? s.themes.map((x) => String(x ?? '').slice(0, 60)) : FIRST;
+    if (JSON.stringify(t) !== JSON.stringify(themes)) { themes = t; if (!api.demo) store.set('themes', t); }
+    drawThemes();
+    if (!old) { lastGood = Date.now(); if (view === 'tv') store.set('board', s); if (view === 'screen') store.set('screen', { cap: s.cap, slots: s.slots, total: s.total }); }
+    if (view === 'tv') { drawTv(before); tvHeadline(); } else if (view === 'screen') drawWide(before); else drawChoose();
+  }
+  // The themes, everywhere they show. They can change at any moment, also during the 24 hours.
+  function drawThemes() {
+    document.querySelectorAll('#rows .theme').forEach((lab, r) => {
+      const t = theme(r * 8), b = $('b', lab); if (b.textContent === t && lab.dataset.r) return;
+      lab.dataset.r = r; b.textContent = t; b.hidden = !t; b.style.fontSize = size(t) + 'px'; lab.classList.toggle('bare', !t);
+    });
+    document.querySelectorAll('.group').forEach((g, r) => { const h = $('h2', g); h.textContent = theme(r * 8); h.hidden = !theme(r * 8); });
+    for (const p of document.querySelectorAll('.card .for')) forTheme(p, theme(p.dataset.slot));
+    if (picked != null) for (const p of dlg.querySelectorAll('.for')) forTheme(p, theme(picked));
+  }
+  function forTheme(p, t) { p.hidden = !t; p.replaceChildren('We’ll be praying for: ', make('b', 'themeName', t)); }
+  // The biggest letters that fit in the 290 px column, with the day and time under them.
+  function size(t) {
+    for (const px of [31, 28, 25, 22]) {
+      const max = 276 / (px * 0.57); let lines = 1, at = 0, long = false;
+      for (const w of t.split(' ')) { if (w.length > max) long = true; if (at && at + 1 + w.length > max) { lines++; at = w.length; } else at += (at ? 1 : 0) + w.length; }
+      if (!long && lines * px * 1.1 <= 90) return px;
+    }
+    return 20;
   }
   function trouble(code) {
     if (code === 'code') return askCode();
@@ -103,26 +119,25 @@
 
   // ================= TV =================
   const tvBoxes = [];
-  let tvBuilt = false, praise = 0, lastPraying = -1;
+  let tvBuilt = false, praise = 0, lastPraying = -2;
   function startTv() {
     if (!tvBuilt) {
       tvBuilt = true;
       const rows = $('#rows');
-      THEMES.forEach((t, r) => {
+      FIRST.forEach((t, r) => {
         const row = make('div', 'row'), lab = make('div', 'theme');
-        lab.append(make('b', '', t), make('span', '', `${clock(r * 8).replace(':00', '')} to ${clock(r * 8 + 8).replace(':00', '')}`));
+        lab.append(make('b'), make('span', '', span(r)));
         row.append(lab);
         for (let i = r * 8; i < r * 8 + 8; i++) {
-          const b = make('div', 'box'), p = paint(i);
-          b.style.setProperty('--sky', p.bg); b.style.setProperty('--on', p.ink);
-          b.append(make('span', 'time', clock(i)), make('span', 'who'), make('span', 'more'));
+          const b = make('div', 'box'), num = make('span', 'num'); num.append(make('b'), make('small', '', 'praying'));
+          b.append(make('span', 'time', clock(i)), num, make('span', 'who'));
           tvBoxes.push(b); row.append(b);
         }
         rows.append(row);
       });
       $('#qr').innerHTML = qr(api.signupUrl());
     }
-    fit(); tvHeadline();
+    fit(); drawThemes(); tvHeadline();
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
   }
 
@@ -135,29 +150,28 @@
     st.style.transform = `translate(${Math.max(0, (w - 1920 * k) / 2)}px,${Math.max(0, (h - 1080 * k) / 2)}px) scale(${k})`;
   }
 
-  const shrink = (lines) => { // long names get smaller instead of being cut
-    const n = Math.max(...lines.map((l) => l.length));
-    return Math.min(n <= 7 ? 40 : n <= 9 ? 33 : n <= 11 ? 27 : 22, [0, 40, 33, 26][lines.length]);
+  const few = (names) => { // the newest first, as many as fit in one small line
+    const l = [...names].reverse(), out = [];
+    for (const n of l) { if (out.length && out.join(', ').length + n.length > (l.length > out.length + 1 ? 9 : 14)) break; out.push(n); }
+    return out.join(', ') + (l.length > out.length ? ` +${l.length - out.length}` : '');
   };
   function drawTv(before) {
-    let covered = 0, places = 0; const arrived = [];
+    let covered = 0, places = 0; const arrived = [], now = current(); lastPraying = now;
     for (let i = 0; i < SLOTS; i++) {
-      const names = state.names?.[i] || [], b = tvBoxes[i], who = $('.who', b), left = Math.max(0, state.cap - names.length);
+      const names = state.names?.[i] || [], b = tvBoxes[i], who = $('.who', b);
       if (names.length) covered++;
-      places += left;
-      const fits = names.length && left ? 2 : 3; // the "open" strip takes the place of a third line
-      const lines = names.length <= fits ? names : [...names.slice(0, fits - 1), `+${names.length - fits + 1} more`];
-      const text = names.length ? lines.join('\n') : 'Open';
+      places += Math.max(0, state.cap - names.length);
+      const text = i === now ? (names.length ? 'Praying now' : 'Open now') : names.length ? few(names) : 'Open';
       if (who.textContent !== text) who.textContent = text;
-      who.style.fontSize = names.length ? Math.min(shrink(lines), left && lines.length > 1 ? 28 : 40) + 'px' : '';
-      $('.more', b).textContent = names.length && left ? `+${left} open` : '';
-      b.classList.toggle('on', !!names.length); b.classList.toggle('some', !!names.length && left > 0);
+      who.style.fontSize = i === now || !names.length ? '' : Math.min(20, 172 / (text.length * 0.6)) + 'px';
+      $('.num b', b).textContent = names.length || ''; $('.num small', b).textContent = i !== now ? 'praying' : names.length === 1 ? 'person' : 'people';
+      b.classList.toggle('on', !!names.length); b.classList.toggle('now', i === now);
       const was = before?.names?.[i];
       if (before && was && names.length > was.length) arrived.push([i, names.at(-1)]);
     }
     $('#count').textContent = covered;
-    $('#full').textContent = 'half hours covered';
-    $('#places').textContent = !places ? 'Every place is taken' : `${places} ${places === 1 ? 'place' : 'places'} open`;
+    $('#total').textContent = total(); $('#totalWord').textContent = total() === 1 ? 'person praying' : 'people praying';
+    $('#places').textContent = !places ? 'Every place is taken' : covered < SLOTS ? stillOpen(SLOTS - covered) : 'Every half hour is covered, and you can still join in';
     if (arrived.length && arrived.length <= 3) {
       const [i, n] = arrived.at(-1);
       for (const [k] of arrived) { tvBoxes[k].classList.add('new'); setTimeout(() => tvBoxes[k].classList.remove('new'), 7000); }
@@ -167,15 +181,17 @@
     }
     tvStatus();
   }
+  const stillOpen = (n) => `${n} half ${n === 1 ? 'hour is' : 'hours are'} still open`;
   function tvHeadline() {
     if (view !== 'tv' || Date.now() < praise) return;
-    const i = Math.floor((Date.now() - START) / HALF), on = i >= 0 && i < SLOTS, line = $('#line');
+    const i = current(), on = i >= 0, line = $('#line');
+    if (i !== lastPraying && state) drawTv(state); // the next half hour begins
     line.classList.remove('praise');
     const names = on ? state?.names?.[i] || [] : [];
-    line.textContent = on
-      ? (names.length ? `Praying now: ${names.slice(0, 3).join(', ')}. ` : '') + `This half hour we pray for ${theme(i)[0].toLowerCase() + theme(i).slice(1)}.`
-      : 'Wednesday 9 PM to Thursday 9 PM, January 20 and 21';
-    if (i !== lastPraying) { tvBoxes.forEach((b, k) => b.classList.toggle('now', k === i)); lastPraying = i; }
+    const about = on ? inside(theme(i)) : '';
+    const say = (n) => `Praying now${about ? ' for ' + about : ''}: ${names.slice(0, n).join(', ')}${names.length > n ? ` and ${names.length - n} more` : ''}`;
+    let show = 3; while (show > 1 && say(show).length > 54) show--; // one line when it can be
+    line.textContent = !on ? '' : names.length ? say(show) : about ? `This half hour we pray for ${about}` : '';
   }
   function tvStatus() {
     const late = Date.now() - lastGood > 60e3, el = $('#lost');
@@ -208,7 +224,7 @@
       svg.setAttribute('viewBox', '-520 -520 1040 1040'); svg.setAttribute('aria-hidden', 'true');
       for (let i = 0; i < SLOTS; i++) {
         const w = document.createElementNS(NS, 'path');
-        w.setAttribute('fill', `rgb(${sky(i + 0.5)})`); w.style.setProperty('--i', i);
+        w.style.setProperty('--i', i);
         wedges.push(w); svg.append(w);
       }
       $('#ring').prepend(svg);
@@ -231,17 +247,22 @@
       for (const i of arrived) { wedges[i].classList.add('new'); setTimeout(() => wedges[i].classList.remove('new'), 6000); }
       setTimeout(() => { if (view === 'screen') drawWide(); }, 9100);
     }
+    const hour = mode === 'slide' ? -1 : current();
     wedges.forEach((w, i) => {
-      const on = mode === 'slide' || slots[i] > 0;
-      w.setAttribute('d', wedge(i, 306, on ? 452 : 436)); w.setAttribute('fill-opacity', on ? 1 : 0.24); w.classList.toggle('on', on);
+      const on = mode !== 'slide' && slots[i] > 0;
+      const now = i === hour; // yellow: full of light when somebody is praying, only the outline when it's still open
+      w.setAttribute('d', wedge(i, 306, on || now ? 452 : 436)); w.classList.toggle('on', on || now);
+      w.setAttribute('fill', !on ? COLOR.open : now ? COLOR.now : COLOR.someone); w.setAttribute('stroke', on ? 'none' : now ? COLOR.now : '#6677c4');
+      w.setAttribute('stroke-width', now ? 9 : 4);
     });
     // The sweep of light starts at the same moment for all, also for one that was just cancelled.
     for (const a of $('#ring').getAnimations?.({ subtree: true }) || []) if (a.animationName === 'dawn') a.startTime = 0;
     $('#big').textContent = mode === 'count' ? covered : SLOTS;
     $('#under').textContent = mode === 'count' ? 'of 48 covered' : 'half hours';
+    $('#crowd').hidden = mode !== 'count'; $('#crowd').textContent = people(total()); $('#wide').toggleAttribute('data-people', mode === 'count');
     $('#ask').textContent = all ? 'Every half hour is covered.' : 'Which one is yours?';
-    $('#left').textContent = Date.now() < justUntil && mode !== 'slide' ? just : mode !== 'count' ? '' : all ? (places ? `${places} ${places === 1 ? 'place' : 'places'} left to join in` : 'Thank you, Hillside.')
-      : `${open} half ${open === 1 ? 'hour is' : 'hours are'} still open`;
+    const fresh = Date.now() < justUntil && mode !== 'slide'; $('#left').classList.toggle('now', !fresh && hour >= 0);
+    $('#left').textContent = fresh ? just : hour >= 0 ? `${slots[hour] ? 'Praying' : 'Open'} now: ${clock(hour)}` : mode !== 'count' ? '' : all ? (!places ? 'Thank you, Hillside.' : 'You can still join in.') : stillOpen(open);
     $('#scanBig').hidden = all && !places;
   }
 
@@ -253,21 +274,21 @@
     if (!gridBuilt) {
       gridBuilt = true;
       const box = $('#groups'), strip = $('#strip');
-      THEMES.forEach((t, r) => {
-        const g = make('section', 'group'), h = make('h2', '', t);
-        const span = make('p', 'when', `${weekday(r * 8)} ${clock(r * 8).replace(':00', '')} to ${r === 0 ? 'Thursday ' : ''}${clock(r * 8 + 8).replace(':00', '')}`);
+      FIRST.forEach((t, r) => {
+        const g = make('section', 'group'), h = make('h2');
+        const when = make('p', 'when', span(r, true));
         const grid = make('div', 'grid');
         for (let i = r * 8; i < r * 8 + 8; i++) {
-          const b = make('button', 'tile'), p = paint(i);
+          const b = make('button', 'tile');
           b.type = 'button'; b.id = 'slot-' + i;
-          b.style.setProperty('--sky', p.bg); b.style.setProperty('--on', p.ink);
           b.append(make('b', '', clock(i)), make('span'));
           b.onclick = () => pick(i);
           tiles.push(b); grid.append(b);
-          const s = make('i'); s.style.setProperty('--sky', p.bg); strip.append(s);
+          strip.append(make('i'));
         }
-        g.append(h, span, grid); box.append(g);
+        g.append(h, when, grid); box.append(g);
       });
+      if (themes) drawThemes();
     }
     $('#title').textContent = view === 'table' ? 'Sign-up table' : '24 Hours of Prayer';
     $('#intro').textContent = view === 'table'
@@ -279,25 +300,27 @@
   }
 
   const placesLeft = (n) => (n === 1 ? '1 place left' : `${n} places left`);
+  const company = (n, short) => { const left = state.cap - n; return state.cap > 3 && left <= 3 ? (short ? `${left} left` : placesLeft(left)) : `${n} praying`; };
+  const roll = (who) => { const names = who.map((p) => p.name); return (names.length > 4 ? [...names.slice(-3), `and ${names.length - 3} more`] : names).join('\n'); };
   function drawChoose() {
     const table = view === 'table', opens = state.opens && Date.now() < state.opens;
     const empty = state.slots.filter((n) => !n).length, places = state.slots.reduce((t, n) => t + Math.max(0, state.cap - n), 0);
-    const filter = only && empty > 0 && !moving && !opens;
+    const now = current(), filter = only && empty > 0 && !moving && !opens;
     for (let i = 0; i < SLOTS; i++) {
       const n = state.slots[i], left = Math.max(0, state.cap - n), t = tiles[i], who = state.people?.[i] || [];
-      t.classList.toggle('on', !left); t.classList.toggle('some', n > 0 && left > 0);
+      t.classList.toggle('on', n > 0); t.classList.toggle('now', i === now);
       t.disabled = !table && !!opens;
       t.hidden = filter && n > 0;
-      $('span', t).textContent = table && n ? who.map((p) => p.name).join('\n') + (left ? `\n+${left} open` : '') : !left ? 'Full' : n ? `${left} left` : 'Open';
-      t.setAttribute('aria-label', `${day(i)}, ${range(i)}, ${table && n ? who.map((p) => p.name).join(', ') + ', ' : ''}${!left ? 'full' : n ? placesLeft(left) : 'nobody yet'}`);
-      $('#strip').children[i].classList.toggle('on', n > 0);
+      $('span', t).textContent = table && n ? roll(who) + (left ? `\n+${left} open` : '') : i === now ? (n ? 'Praying now' : 'Open now') : !left ? 'Full' : n ? company(n, true) : 'Open';
+      t.setAttribute('aria-label', `${day(i)}, ${range(i)}, ${table && n ? who.map((p) => p.name).join(', ') + ', ' : ''}${!left ? 'full' : n ? company(n) : 'nobody yet'}`);
+      $('#strip').children[i].className = i === now ? 'now' : n ? 'on' : '';
     }
     document.querySelectorAll('.group').forEach((g, r) => { g.hidden = filter && state.slots.slice(r * 8, r * 8 + 8).every((n) => n > 0); });
     $('#show').hidden = !empty || !!opens || !!moving;
     $('#showEmpty').textContent = `Nobody yet (${empty})`;
     $('#showEmpty').setAttribute('aria-pressed', filter); $('#showAll').setAttribute('aria-pressed', !filter);
     $('#covered').textContent = !places ? '48 of 48 half hours covered, and every place is taken. Thank you.'
-      : `${SLOTS - empty} of 48 half hours covered, ${places} ${places === 1 ? 'place' : 'places'} open`;
+      : `${SLOTS - empty} of 48 half hours covered, ${people(total())} praying`;
     $('#notice').textContent = opens
       ? `Sign-ups open ${new Date(state.opens).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/Moncton' })}.`
       : filter ? 'Nobody is praying yet at these times. Could one of them be yours?' : '';
@@ -315,8 +338,7 @@
   function head(i) {
     for (const e of dlg.querySelectorAll('.slot')) e.textContent = range(i);
     for (const e of dlg.querySelectorAll('.day')) e.textContent = day(i) + (overnight(i) ? ' (the night between Wednesday and Thursday)' : '');
-    for (const e of dlg.querySelectorAll('.themeName')) e.textContent = theme(i);
-    dlg.style.setProperty('--sky', paint(i).bg); dlg.style.setProperty('--on', paint(i).ink);
+    for (const p of dlg.querySelectorAll('.for')) forTheme(p, theme(i));
   }
   function pick(i) {
     picked = i; reqId = newId();
@@ -393,7 +415,7 @@
     const box = $('#others'); box.replaceChildren();
     const near = nearest(i);
     $('#takenText').textContent = near.length ? 'These are the closest open times:' : 'Every other half hour is full too. Thank you for wanting to pray.';
-    for (const k of near) { const b = make('button', 'choice', `${weekday(k)} ${clock(k)}, ${state.slots[k] ? placesLeft(state.cap - state.slots[k]) : 'nobody yet'}`); b.type = 'button'; b.onclick = () => pick(k); box.append(b); }
+    for (const k of near) { const b = make('button', 'choice', `${weekday(k)} ${clock(k)}, ${state.slots[k] ? company(state.slots[k]) : 'nobody yet'}`); b.type = 'button'; b.onclick = () => pick(k); box.append(b); }
     open('taken');
   }
 
@@ -436,7 +458,7 @@
     const f = (t) => new Date(t).toISOString().replace(/[-:]|\.000/g, '');
     return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({
       action: 'TEMPLATE', text: '24 Hours of Prayer at Hillside', dates: `${f(START + i * HALF)}/${f(START + (i + 1) * HALF)}`,
-      details: `Your half hour of prayer: ${theme(i)}.\n\nTo change or cancel it: ${api.signupUrl().split('#')[0]}${api.demo || !token ? '#signup' : '#m=' + token}`,
+      details: `Your half hour of prayer.\n\nTo see what we’re praying for, or to change or cancel it: ${api.signupUrl().split('#')[0]}${api.demo || !token ? '#signup' : '#m=' + token}`,
     });
   };
 
@@ -449,6 +471,7 @@
     for (const m of mine()) {
       const c = make('div', 'card'), t = make('p');
       t.append(make('b', '', `${weekday(m.slot)}, ${range(m.slot)}`), make('span', '', `Your half hour, ${m.name}`));
+      const f = make('span', 'for'); f.dataset.slot = m.slot; forTheme(f, theme(m.slot)); t.append(f);
       const cal = make('button', 'quiet', 'Calendar'); cal.type = 'button'; cal.onclick = () => showTime(m.slot, 'Your half hour', m.token);
       const ch = make('button', 'quiet', 'Change time'), ca = make('button', 'quiet', 'Cancel');
       ch.type = ca.type = 'button';
@@ -505,7 +528,7 @@
   $('#addAnother').onclick = openForm;
   $('#seeTv').onclick = () => { dlg.close(); location.hash = 'tv'; };
   const fs = $('#fullscreen');
-  if (fs) fs.onclick = () => { location.hash = 'tv'; document.documentElement.requestFullscreen?.().catch(() => {}); };
+  if (fs) fs.onclick = () => { if (view !== 'screen') location.hash = 'tv'; document.documentElement.requestFullscreen?.().catch(() => {}); };
 
   // ---------- Keep the TV alive on its own ----------
   addEventListener('hashchange', go);
@@ -516,7 +539,7 @@
   const born = Date.now();
   setInterval(() => {
     if (view !== 'tv' && view !== 'screen') return;
-    if (view === 'tv') { tvStatus(); tvHeadline(); }
+    if (view === 'tv') { tvStatus(); tvHeadline(); } else if (state && wedges.length && $('#left').classList.contains('now') !== current() >= 0) drawWide(state);
     // A fresh page every night at 4, and after ten minutes without news. Only when a saved copy can open offline.
     if (api.demo || !navigator.serviceWorker?.controller) return;
     const age = Date.now() - born, quiet = Date.now() - Math.max(lastGood, born);
