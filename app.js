@@ -341,13 +341,31 @@
     for (const p of dlg.querySelectorAll('.for')) forTheme(p, theme(i));
   }
   function pick(i) {
+    if (!state) return;
     picked = i; reqId = newId();
     head(i);
-    const full = state.slots[i] >= state.cap;
+    const full = state.slots[i] >= state.cap, own = view === 'table' || moving || !$('#another') ? [] : ahead(), here = own.filter((m) => m.slot === i);
+    if (here.length) return openHave(here, full);
     if (full && view !== 'table' && moving?.slot !== i) return showTaken(i);
     if (moving) { $('#moveNow').textContent = `Move to ${clock(i)}`; say('#moveMsg', ''); return open('move'); }
     if (view === 'table' && state.slots[i]) return openPeople(i, full);
+    if (own.length) return openHave(own, full);
     openForm();
+  }
+  // Someone who already has a half hour taps another one: most likely they want to change, not to have two.
+  const ahead = () => mine().filter((m) => time() < START + (m.slot + 1) * HALF);
+  function openHave(own, full) {
+    const i = picked, here = own[0].slot === i, one = own.length === 1, box = $('#haveList'); box.replaceChildren(); say('#haveMsg', '');
+    $('#haveTitle').textContent = here ? 'You already have this half hour.' : 'Change to this time?';
+    const p = $('#haveText'); p.replaceChildren();
+    if (!here) p.append('You have ', make('b', '', own.slice(0, 4).map((m) => `${weekday(m.slot)}, ${range(m.slot)}` + (one ? '' : ` (${m.name})`)).join(' and ')), '. ', one ? 'If you change, that place opens up for someone else.' : 'Which one would you like to change?');
+    p.hidden = here;
+    for (const m of own.slice(0, 4)) {
+      const b = make('button', one || here ? 'main' : 'choice', here ? (one ? 'See my half hour' : `See it, ${m.name}`) : one ? `Change to ${clock(i)}` : `Change ${weekday(m.slot)} ${clock(m.slot)} (${m.name})`);
+      b.type = 'button'; b.onclick = here ? () => showTime(i, 'Your half hour', m.token) : () => moveTo(m, b, '#haveMsg'); box.append(b);
+    }
+    $('#another').hidden = full; $('#haveClose').textContent = here ? 'Close' : one ? 'Keep my time' : 'Keep them as they are';
+    open('have');
   }
   function openForm() {
     const table = view === 'table';
@@ -485,23 +503,28 @@
       c.append(t, cal, ch, ca); list.append(c);
     }
   }
-  $('#moveNow').onclick = async () => {
-    const m = moving, i = picked;
-    const r = await run($('#moveNow'), () => api.move(m.token, i, m.slot));
+  $('#moveNow').onclick = () => moveTo(moving, $('#moveNow'), '#moveMsg');
+  async function moveTo(m, button, msg) {
+    const i = picked, r = await run(button, () => api.move(m.token, i, m.slot));
     if (r?.error === 'taken') return showTaken(i);
-    if (!r?.ok) return say('#moveMsg', words(r));
+    if (r?.error === 'gone') { // cancelled from another phone, or taken off the list
+      store.set('mine', mine().filter((x) => x.token !== m.token)); moving = null; drawMine(); drawChoose(); openForm();
+      return say('#formMsg', 'Your earlier half hour isn’t on the list anymore. You can sign up for this one here.');
+    }
+    if (!r?.ok) return say(msg, words(r));
     store.set('mine', mine().map((x) => (x.token === m.token ? { ...x, token: r.token || x.token, slot: i } : x)));
     moving = null; drawMine(); drawChoose(); showTime(i, 'This is your new time.', r.token || m.token);
     say('#after', 'If the old time is in your calendar, please delete it there and add this one.');
-  };
+  }
   $('#stopmove').onclick = () => { moving = null; drawChoose(); };
   async function openManaged(token) { // the link in the email
-    if (mine().some((m) => m.token === token)) return;
+    const seen = () => { if (view === 'signup') $('#manageMsg').scrollIntoView({ block: 'start' }); }; // their time and its Change button, at the top
+    if (mine().some((m) => m.token === token)) { setTimeout(seen); setTimeout(seen, 900); }
     try {
-      const r = await api.mine(token);
-      if (r?.ok) { store.set('mine', [...mine(), { token, slot: r.slot, name: r.name }]); drawMine(); }
-      else if (r) say('#manageMsg', words(r));
-    } catch { say('#manageMsg', words(null)); }
+      const r = await api.mine(token), rest = mine().filter((m) => m.token !== token); // the list knows best: it may have changed on another phone
+      if (r?.ok) store.set('mine', [{ token, slot: r.slot, name: r.name }, ...rest]); else if (r?.error === 'gone') store.set('mine', rest);
+      if (r) { drawMine(); say('#manageMsg', r.ok ? '' : words(r)); seen(); }
+    } catch { if (!mine().some((m) => m.token === token)) say('#manageMsg', words(null)); }
   }
 
   // "Find my time": works on any phone, weeks later, if the email got lost.
@@ -525,7 +548,7 @@
   $('#codeForm').onsubmit = (e) => { e.preventDefault(); const c = $('#code').value.trim(), v = view; if (!c) return; dlg.close(); view = ''; location.hash = `${v}=${c}`; go(); };
 
   for (const b of dlg.querySelectorAll('[data-close]')) b.onclick = () => dlg.close();
-  $('#addAnother').onclick = openForm;
+  $('#addAnother').onclick = openForm; if ($('#another')) $('#another').onclick = openForm;
   $('#seeTv').onclick = () => { dlg.close(); location.hash = 'tv'; };
   const fs = $('#fullscreen');
   if (fs) fs.onclick = () => { if (view !== 'screen') location.hash = 'tv'; document.documentElement.requestFullscreen?.().catch(() => {}); };

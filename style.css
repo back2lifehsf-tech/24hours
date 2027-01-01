@@ -143,7 +143,7 @@ input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--blue)}
 .quiet,.choice{min-height:46px;border:2px solid var(--blue);background:#fff;color:#005a94}
 .quiet.sure{background:#b3261e;border-color:#b3261e;color:#fff}
 button:disabled{cursor:progress}
-#others{display:grid;gap:8px}
+#others,#haveList{display:grid;gap:8px}
 #people{list-style:none;display:grid;gap:10px}#people li{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:19px;font-weight:700}
 .trap{position:absolute;left:-9999px}
 
