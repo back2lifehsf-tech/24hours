@@ -147,6 +147,24 @@ button:disabled{cursor:progress}
 #people{list-style:none;display:grid;gap:10px}#people li{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:19px;font-weight:700}
 .trap{position:absolute;left:-9999px}
 
+/* ---------- The guides ---------- */
+#guide{padding-bottom:48px}#guide .hero{padding-bottom:26px}#guide .hero>*{max-width:640px}#guide .hero .logo{margin-inline:max(0px,calc((100% - 640px)/2)) auto}
+#gWho{display:flex;gap:8px;margin-top:20px}
+#gWho button{min-height:46px;padding:0 20px;border:2px solid #6677c4;border-radius:10px;background:none;color:#fff;font-weight:700;cursor:pointer}
+#gWho button[aria-pressed=true]{background:#fff;border-color:#fff;color:var(--night)}
+#gWho button:focus-visible{outline-color:#fff}
+.narrow{max-width:680px}
+#gIntro{display:grid;gap:12px;margin-top:24px;font-size:18px;line-height:1.55}#gStart{margin-top:20px}
+#gClock{position:sticky;top:0;z-index:1;margin-top:16px;padding:13px 16px;border-radius:10px;background:#f9cb62;color:var(--night);font-weight:700}#gClock:empty{display:none}
+#gParts{list-style:none;margin:10px 0 0;padding:0}
+#gParts li{padding:24px 0;border-bottom:1px solid var(--line)}
+#gParts li.here{margin-inline:-12px;padding-inline:12px;border-radius:14px;border-color:transparent;background:#e6f1fa}
+#gParts h2{font-size:26px;line-height:1.15;font-weight:800;font-style:italic}
+#gParts p{margin-top:10px;font-size:18px;line-height:1.55}#gParts .when{margin:0 0 3px;font-size:15px;font-weight:600;color:#005a94}
+#guide blockquote{margin:14px 0 0;font-size:18px;line-height:1.5;font-weight:700;color:var(--ink)}#gIntro blockquote{margin:0}
+#guide cite{display:block;margin-top:3px;font-size:15px;font-weight:600;font-style:normal;color:var(--soft)}
+#gBack{margin-top:28px}
+
 /* ---------- Only in the sample ---------- */
 #samplebar{position:fixed;inset:auto 0 0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:6px 14px;background:#fff;border-top:1px solid var(--line);font-size:14px;color:var(--ink)}
 #samplebar p{flex:1 1 200px;line-height:1.3}
@@ -156,10 +174,11 @@ button:disabled{cursor:progress}
 #samplebar a[aria-current]{background:var(--blue);color:#fff}
 .demo #choose{padding-bottom:140px}
 .fs #samplebar{display:none}
-@media(max-width:899px){#fullscreen{display:none!important}#samplebar a,#samplebar button{padding:0 11px}}
+@media(max-width:899px){#fullscreen,#samplebar nav[aria-label="How full"],#samplebar nav[aria-label=Themes]{display:none!important}#samplebar nav{flex-wrap:wrap}.demo #guide{padding-bottom:200px}#samplebar a,#samplebar button{padding:0 11px}}
 @media(prefers-reduced-motion:reduce){.box.new{animation:none;box-shadow:0 0 0 6px #fff}[data-mode=invite] #ring path{animation:none}}
 
-#keep{display:grid;gap:10px}#findOpen{margin-top:20px}#alertNote{margin-top:-4px}
+#keep{display:grid;gap:10px}.helps{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-top:20px}
+.link{min-height:46px;padding:0;border:0;background:none;color:#005a94;font-weight:600;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}#alertNote{margin-top:-4px}
 #mails{position:fixed;inset:0;margin:auto;width:min(640px,100vw);max-width:none;height:auto;max-height:100vh;overflow:auto;border:0;padding:0 16px 32px;background:#eef2f9;color:var(--ink)}
 #mails::backdrop{background:rgba(10,16,48,.7)}
 .mailsHead{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 12px;background:#eef2f9}

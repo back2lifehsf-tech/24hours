@@ -45,7 +45,7 @@
   const people = (n) => (n === 1 ? '1 person' : `${n} people`);
   const total = () => state?.total ?? (state?.slots || []).reduce((t, n) => t + n, 0); // the sheet counts each person once
 
-  const api = window.PRAYER_API;
+  const api = window.PRAYER_API, GUIDE = $('#guide') && window.PRAYER_GUIDE; // the guides are only words: without them, everything else works the same
   const time = () => api.now?.() ?? Date.now(); // only the sample moves the clock
   const current = () => { const i = Math.floor((time() - START) / HALF); return i >= 0 && i < SLOTS ? i : -1; };
   let state = null;          // { cap, opens, slots:[count], names:[[..]], people:[[{id,name,hide}]] }
@@ -59,6 +59,7 @@
     const [name, code = ''] = decodeURIComponent(location.hash.slice(1)).split('=');
     if (name === 'm' && code) return { name: 'signup', manage: code };
     if (name === 'screen') return { name, mode: code };
+    if (GUIDE && (name === 'guide' || name === 'family')) return { name: 'guide', slot: /^\d+$/.test(code) && +code < SLOTS ? +code : null, who: name === 'family' ? 'fam' : 'me' };
     if (['tv', 'table', 'signup'].includes(name)) return { name, code };
     return { name: api.demo && innerWidth > 900 ? 'tv' : 'signup', code: '' };
   };
@@ -69,23 +70,26 @@
     else if (r.name === 'tv' || r.name === 'table') api.setCode(r.name, store.get(r.name + '-code', ''));
     if (r.manage) openManaged(r.manage);
     const mode = wideMode; wideMode = r.mode || '';
-    if (r.name === view) { if (view === 'screen' && mode !== wideMode) drawWide(); return; }
+    if (r.name === 'guide') { gSlot = r.slot; gWho = r.who; began = 0; }
+    if (r.name === view) { if (view === 'guide') { drawGuide(); scrollTo(0, 0); } if (view === 'screen' && mode !== wideMode) drawWide(); return; }
     themes ??= store.get('themes', null); // the ones this screen saw last, until the list answers
     stopFeed(); view = r.name; state = null; lastGood = 0; moving = null;
     document.body.dataset.view = view;
-    for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== ({ tv: 'board', screen: 'screen' }[view] || 'choose');
+    for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== ({ tv: 'board', screen: 'screen', guide: 'guide' }[view] || 'choose');
     for (const a of document.querySelectorAll('#samplebar a')) a.toggleAttribute('aria-current', a.hash === '#' + view);
     if (view === 'tv') { startTv(); const old = store.get('board', null); if (old && !api.demo) draw(old, true); }
     else if (view === 'screen') { startWide(); const old = store.get('screen', null); if (old && !api.demo) draw(old, true); }
+    else if (view === 'guide') { drawGuide(); scrollTo(0, 0); }
     else startChoose();
-    stopFeed = api.watch(view, (s) => draw(s), (e) => trouble(e));
+    stopFeed = api.watch(view === 'guide' ? 'signup' : view, (s) => draw(s), (e) => trouble(e));
   }
 
   function draw(s, old = false) {
     const before = s.jump ? null : state; // in the sample, a change of example isn't somebody signing up
     state = s;
     const t = Array.isArray(s.themes) && s.themes.length === 6 ? s.themes.map((x) => String(x ?? '').slice(0, 60)) : FIRST;
-    if (JSON.stringify(t) !== JSON.stringify(themes)) { themes = t; if (!api.demo) store.set('themes', t); }
+    if (JSON.stringify(t) !== JSON.stringify(themes)) { themes = t; if (!api.demo) store.set('themes', t); if (view === 'guide') drawGuide(); }
+    if (view === 'guide') return;
     drawThemes();
     if (!old) { lastGood = Date.now(); if (view === 'tv') store.set('board', s); if (view === 'screen') store.set('screen', { cap: s.cap, slots: s.slots, total: s.total }); }
     if (view === 'tv') { drawTv(before); tvHeadline(); } else if (view === 'screen') drawWide(before); else drawChoose();
@@ -469,7 +473,7 @@
       : android ? 'Google Calendar uses your usual alert. To hear from it one hour before, open the event and add that alert.'
         : 'Google Calendar uses your usual alert. The other one comes with an alert one hour before.';
     $('#keep').hidden = $('#alertNote').hidden = $('#later').hidden = table;
-    $('#nextPerson').hidden = !table; $('#seeTv').hidden = !api.demo;
+    $('#nextPerson').hidden = !table; if (GUIDE) $('#doneGuide').hidden = table; $('#seeTv').hidden = !api.demo;
     open('done');
   }
   const calendar = (i, token) => {
@@ -484,13 +488,13 @@
   const mine = () => store.get('mine', []);
   function drawMine() {
     const list = $('#mine'); list.replaceChildren();
-    $('#findOpen').hidden = view === 'table';
+    $('#findOpen').hidden = view === 'table'; if (GUIDE) $('#guideOpen').hidden = view === 'table';
     if (view === 'table') return;
     for (const m of mine()) {
       const c = make('div', 'card'), t = make('p');
       t.append(make('b', '', `${weekday(m.slot)}, ${range(m.slot)}`), make('span', '', `Your half hour, ${m.name}`));
       const f = make('span', 'for'); f.dataset.slot = m.slot; forTheme(f, theme(m.slot)); t.append(f);
-      const cal = make('button', 'quiet', 'Calendar'); cal.type = 'button'; cal.onclick = () => showTime(m.slot, 'Your half hour', m.token);
+      const cal = make('button', 'quiet', 'Add to calendar'); cal.type = 'button'; cal.onclick = () => showTime(m.slot, 'Your half hour', m.token);
       const ch = make('button', 'quiet', 'Change time'), ca = make('button', 'quiet', 'Cancel');
       ch.type = ca.type = 'button';
       ch.onclick = () => { moving = m; if (state) drawChoose(); $('#notice').scrollIntoView({ block: 'center' }); };
@@ -500,7 +504,8 @@
         if (r?.ok || r?.error === 'gone') { store.set('mine', mine().filter((x) => x.token !== m.token)); if (moving?.token === m.token) moving = null; say('#manageMsg', 'Your place is open for someone else now. If it’s in your calendar, please delete it there.'); drawMine(); if (state) drawChoose(); }
         else t.append(make('span', 'bad', words(r)));
       };
-      c.append(t, cal, ch, ca); list.append(c);
+      const gu = make('button', 'quiet', 'How to pray this half hour'); gu.type = 'button'; gu.onclick = () => openGuide(m.slot);
+      c.append(t, ...(GUIDE ? [gu] : []), cal, ch, ca); list.append(c);
     }
   }
   $('#moveNow').onclick = () => moveTo(moving, $('#moveNow'), '#moveMsg');
@@ -540,6 +545,42 @@
     $('#mine').scrollIntoView({ block: 'center' });
   };
 
+  // ================= The guides: half an hour in six parts, or a family =================
+  let gSlot = null, gWho = 'me', began = 0;
+  const openGuide = (slot) => { if (dlg.open) dlg.close(); location.hash = 'guide' + (slot == null ? '' : '=' + slot); };
+  const gParts = () => { let at = 0; return GUIDE[gWho].parts.map((p) => ({ ...p, a: at, b: (at += p.m) })); };
+  function drawGuide() {
+    const g = GUIDE[gWho], fam = gWho === 'fam', slot = gSlot, parts = gParts(), about = slot == null ? '' : inside(theme(slot)), late = !fam && slot != null && overnight(slot);
+    $('#gTitle').textContent = fam ? 'Praying as a family' : 'Your half hour';
+    $('#gWhen').textContent = fam ? `About ${parts.at(-1).b} minutes, with children` : slot == null ? 'For your half hour, or any quiet moment' : `${day(slot)}, ${range(slot).replace(/ (?=[AP]M)/g, '\u00a0')}`;
+    $('#gMe').setAttribute('aria-pressed', !fam); $('#gFam').setAttribute('aria-pressed', fam);
+    $('#gIntro').replaceChildren(...(late ? [make('p', '', g.night), verse(...g.nightVerse)] : []), make('p', '', g.intro)); $('#gNote').textContent = GUIDE.note;
+    $('#gParts').replaceChildren(...parts.map((p) => {
+      const li = make('li'); li.append(make('p', 'when', `Minutes ${p.a} to ${p.b}`), make('h2', '', p.t));
+      for (const t of p.x.split('\n\n')) if (about || !t.includes('{theme}')) li.append(make('p', '', t.replace('{theme}', about)));
+      if (p.v) li.append(verse(p.v, p.ref));
+      return li;
+    }));
+    tickGuide();
+  }
+  function verse(text, ref) { const q = make('blockquote', '', text); q.append(make('cite', '', ref)); return q; }
+  // The part of right now: by the clock of their half hour (and a thank you for a while after), or from the moment they press the button.
+  function tickGuide() {
+    if (view !== 'guide') return;
+    const past = gWho === 'me' && gSlot != null ? time() - START - gSlot * HALF : -1, mineNow = past >= 0 && past < 2 * HALF, from = began || (mineNow ? START + gSlot * HALF : 0), parts = gParts(), min = (time() - from) / 60e3, k = from ? parts.findIndex((p) => min < p.b) : -1;
+    [...$('#gParts').children].forEach((li, i) => { li.classList.toggle('here', i === k); if (i === k) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+    const left = k < 0 ? 0 : Math.ceil(parts[k].b - min), text = !from ? '' : k < 0 ? GUIDE[gWho].end : `${parts[k].t}: ${left === 1 ? '1 minute' : left + ' minutes'} left`;
+    if ($('#gClock').textContent !== text) say('#gClock', text);
+    $('#gStart').textContent = began ? 'Stop the timer' : mineNow ? 'Start again from the beginning' : 'Start the timer';
+  }
+  if (GUIDE) {
+    $('#guideOpen').onclick = () => openGuide(null); $('#doneGuide').onclick = () => openGuide(picked);
+    $('#gMe').onclick = () => { gWho = 'me'; began = 0; drawGuide(); }; $('#gFam').onclick = () => { gWho = 'fam'; began = 0; drawGuide(); };
+    $('#gStart').onclick = () => { began = began ? 0 : time(); tickGuide(); if (began) { navigator.wakeLock?.request('screen').catch(() => {}); $('#gClock').scrollIntoView({ block: 'start' }); } };
+    $('#gBack').onclick = () => { location.hash = 'signup'; scrollTo(0, 0); };
+    setInterval(tickGuide, 1000);
+  }
+
   function askCode() {
     stopFeed(); stopFeed = () => {};
     $('#codeText').textContent = view === 'tv' ? 'Type the TV code from the Settings tab of the sheet.' : 'Type the table code from the Settings tab of the sheet.';
@@ -557,7 +598,7 @@
   addEventListener('hashchange', go);
   addEventListener('resize', fit);
   document.addEventListener('fullscreenchange', () => { document.body.classList.toggle('fs', !!document.fullscreenElement); setTimeout(fit, 60); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && (view === 'tv' || view === 'screen')) navigator.wakeLock?.request('screen').catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && (view === 'tv' || view === 'screen' || began)) navigator.wakeLock?.request('screen').catch(() => {}); });
   let still; addEventListener('pointermove', () => { document.body.classList.remove('still'); clearTimeout(still); still = setTimeout(() => document.body.classList.add('still'), 3000); });
   const born = Date.now();
   setInterval(() => {
